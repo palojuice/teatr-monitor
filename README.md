@@ -94,7 +94,7 @@ Ustawienia kanału → Integracje → Webhooki → Nowy webhook → Kopiuj URL �
 Dla Gmaila: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURITY=starttls`,
 `SMTP_USER` = Twój adres, `SMTP_PASSWORD` = **hasło aplikacji** (Konto Google →
 Bezpieczeństwo → Weryfikacja dwuetapowa → Hasła aplikacji), `SMTP_TO` = odbiorcy
-po przecinku.
+po przecinku (puste = wysyłka na własny adres).
 
 ### Powiadomienie na pulpicie
 `NOTIFY_CHANNELS=desktop`: na macOS przez `osascript`, na Linuksie przez

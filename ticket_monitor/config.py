@@ -109,7 +109,10 @@ class Config:
         if not show_url and not repertoire_url:
             raise ConfigError("Wyłączono oba źródła (SHOW_URL i REPERTOIRE_URL) – nie ma czego sprawdzać")
 
+        smtp_from = _env("SMTP_FROM") or _env("SMTP_USER")
         smtp_to = tuple(a.strip() for a in (_env("SMTP_TO") or "").split(",") if a.strip())
+        if not smtp_to and smtp_from:
+            smtp_to = (smtp_from,)  # domyślnie powiadomienie na własną skrzynkę
 
         return cls(
             show_title=_env("SHOW_TITLE", DEFAULT_TITLE),
@@ -131,7 +134,7 @@ class Config:
             smtp_port=int(_env_float("SMTP_PORT", 465 if smtp_security == "ssl" else 587, minimum=1)),
             smtp_user=_env("SMTP_USER"),
             smtp_password=_env("SMTP_PASSWORD"),
-            smtp_from=_env("SMTP_FROM") or _env("SMTP_USER"),
+            smtp_from=smtp_from,
             smtp_to=smtp_to,
             smtp_security=smtp_security,
         )
