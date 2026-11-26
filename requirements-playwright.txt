@@ -1,0 +1,4 @@
+# Opcjonalnie: fallback przez przeglądarkę headless (gdy strona zacznie wymagać JS
+# albo blokować zwykłe zapytania). Po instalacji: playwright install chromium
+-r requirements.txt
+playwright>=1.40,<2
