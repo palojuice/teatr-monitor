@@ -41,6 +41,17 @@ def _env_float(name: str, default: float, minimum: float = 0) -> float:
     return value
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = _env(name)
+    if raw is None:
+        return default
+    if raw.lower() in ("1", "true", "yes", "tak", "on"):
+        return True
+    if raw.lower() in ("0", "false", "no", "nie", "off"):
+        return False
+    raise ConfigError(f"{name}={raw!r} – oczekiwano true/false")
+
+
 def _env_url(name: str, default: str) -> Optional[str]:
     """URL źródła; wartość "none"/"off" wyłącza źródło."""
     raw = os.getenv(name)
@@ -63,6 +74,7 @@ class Config:
     jitter_seconds: float
     request_timeout: float
     use_playwright: str  # auto | never | always
+    verify_seats: bool
     state_file: Path
     log_file: Path
     log_level: str
@@ -122,6 +134,7 @@ class Config:
             jitter_seconds=_env_float("JITTER_SECONDS", 30),
             request_timeout=_env_float("REQUEST_TIMEOUT", 20, minimum=1),
             use_playwright=use_playwright,
+            verify_seats=_env_bool("VERIFY_SEATS", True),
             state_file=_path(_env("STATE_FILE", "state.json")),
             log_file=_path(_env("LOG_FILE", "monitor.log")),
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),

@@ -97,7 +97,9 @@ class StateStore:
             if previous and previous != p.status.value:
                 log.info("Zmiana statusu %s: %s -> %s", p.key, previous, p.status.value)
                 entry["status_changed_at"] = stamp
-            entry.update(status=p.status.value, ticket_url=p.ticket_url, info=p.info, last_seen=stamp)
+            entry.update(
+                status=p.status.value, ticket_url=p.ticket_url, info=p.info, free_seats=p.free_seats, last_seen=stamp
+            )
             if p.status is TicketStatus.SOLD_OUT:
                 entry["notified_at"] = None
             if p.key in notified:

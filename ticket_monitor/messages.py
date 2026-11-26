@@ -36,7 +36,8 @@ def available_message(performances: List[Performance], show_title: str, fallback
     html_lines = [f"<b>{html.escape(title)}</b>", "", html.escape(lead)]
     for p in performances:
         when = f"{format_date_pl(p.date)}, godz. {p.time or '?'}"
-        extra = f" – {p.info}" if p.info else ""
+        details = [d for d in (p.info, p.seats_label()) if d]
+        extra = f" – {', '.join(details)}" if details else ""
         url = p.ticket_url or fallback_url or ""
         text_lines += [f"• {when}{extra}", f"  Kup bilet: {url}"]
         html_lines.append(

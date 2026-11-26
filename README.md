@@ -23,6 +23,15 @@ Status terminu ustalany jest na podstawie przycisku biletów:
 | `btn-disabled` / „Wyprzedane” / „Brak biletów” | `sold_out` |
 | inne | `unknown` (nie zmienia stanu powiadomień) |
 
+**Weryfikacja w systemie sprzedaży** (`VERIFY_SEATS=true`, domyślnie). Strona teatru
+potrafi pokazywać „Ostatnie miejsca” i aktywny przycisk, choć w systemie biletowym
+nie ma już nic do kupienia. Dlatego dla każdego terminu `available` monitor otwiera
+stronę `/kup-bilet/...`, odczytuje `currentRepertoireId` i pobiera mapę sali
+z `/sbLocationService/forSale.json?id=<id>`. Miejsce można kupić tylko wtedy, gdy ma
+pole `sale`. Przy 0 wolnych miejscach termin dostaje status `sold_out`, a powiadomienie
+zawiera liczbę wolnych miejsc. Jeśli weryfikacja się nie powiedzie, status zostaje
+`available` (lepsze zbędne powiadomienie niż przegapione bilety).
+
 Jeśli serwer zacznie blokować zwykłe zapytania (403/429) albo zmieni się struktura
 HTML, a zainstalowany jest Playwright, monitor sam ponowi sprawdzenie w headless
 Chromium (`USE_PLAYWRIGHT=auto`).

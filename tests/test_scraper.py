@@ -137,3 +137,79 @@ def test_merge_prefers_available_and_ticket_url():
     assert merged[0].status is TicketStatus.AVAILABLE
     assert merged[0].ticket_url.endswith("/kup-bilet/a")
     assert merged[0].sources == {"spektakl", "repertuar"}
+
+
+# --------------------------------------------------------------------------- weryfikacja miejsc
+import json
+from types import SimpleNamespace
+
+from ticket_monitor.scraper import TicketScraper, count_free_seats, parse_repertoire_id
+
+KUP_URL = "https://bilety.teatrwkrakowie.pl/kup-bilet/krakow-2026-11-26-19-00"
+
+
+def for_sale(*sales):
+    shapes = [{"id": 1, "isPlace": 1, "places": 1}]  # miejsce bez "sale" = niedostępne
+    shapes += [{"id": i + 2, "isPlace": 1, "places": 1, "sale": s} for i, s in enumerate(sales)]
+    return {"location": {"shapes": shapes, "legend": []}}
+
+
+def test_count_free_seats():
+    assert count_free_seats(for_sale()) == 0
+    assert count_free_seats(for_sale({"avaiablePlaces": 1, "price": "100,00"}, {"avaiablePlaces": 3})) == 4
+    with pytest.raises(StructureError):
+        count_free_seats({"cos": "innego"})
+
+
+def test_parse_repertoire_id():
+    assert parse_repertoire_id("var currentLocationId = 73;\n var currentRepertoireId = 1750;") == "1750"
+    with pytest.raises(StructureError):
+        parse_repertoire_id("<html></html>")
+
+
+class FakeFetcher:
+    name = "fake"
+
+    def __init__(self, seats_json):
+        self.seats_json = seats_json
+        self.api_calls = []
+
+    def get(self, url):
+        assert url == KUP_URL
+        return "<script>var currentRepertoireId = 1750;</script>"
+
+    def get_api(self, url):
+        self.api_calls.append(url)
+        if isinstance(self.seats_json, Exception):
+            raise self.seats_json
+        return json.dumps(self.seats_json)
+
+
+def _verify(seats_json):
+    scraper = TicketScraper(SimpleNamespace(verify_seats=True), pause_range=(0, 0))
+    perf = Performance(date(2026, 11, 26), "19:00", TicketStatus.AVAILABLE, KUP_URL, "Ostatnie miejsca")
+    fetcher = FakeFetcher(seats_json)
+    scraper._verify_seats(fetcher, [perf])
+    return perf, fetcher
+
+
+def test_verify_seats_downgrades_when_no_seats_for_sale():
+    perf, fetcher = _verify(for_sale())
+    assert fetcher.api_calls == ["https://bilety.teatrwkrakowie.pl/sbLocationService/forSale.json?id=1750"]
+    assert perf.status is TicketStatus.SOLD_OUT
+    assert perf.free_seats == 0
+
+
+def test_verify_seats_keeps_available_with_seat_count():
+    perf, _ = _verify(for_sale({"avaiablePlaces": 1}, {"avaiablePlaces": 1}))
+    assert perf.status is TicketStatus.AVAILABLE
+    assert perf.free_seats == 2
+    assert "wolne miejsca: 2" in perf.describe()
+
+
+def test_verify_seats_error_keeps_available():
+    from ticket_monitor.errors import FetchError
+
+    perf, _ = _verify(FetchError("timeout"))
+    assert perf.status is TicketStatus.AVAILABLE
+    assert perf.free_seats is None

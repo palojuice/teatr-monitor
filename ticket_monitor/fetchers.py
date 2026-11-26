@@ -71,6 +71,10 @@ class HttpFetcher:
     def get(self, url: str) -> str:
         return self._request("GET", url)
 
+    def get_api(self, url: str) -> str:
+        """GET endpointu zwracającego JSON (bez renderowania strony)."""
+        return self._request("GET", url, headers=AJAX_HEADERS)
+
     def post_form(self, url: str, data: Dict[str, str]) -> str:
         return self._request("POST", url, data=data, headers=AJAX_HEADERS)
 
@@ -144,6 +148,16 @@ class PlaywrightFetcher:
             _check_status(resp.status, url)
         return self._page.content()
 
+    def get_api(self, url: str) -> str:
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            resp = self._context.request.get(url, headers=AJAX_HEADERS, timeout=self.timeout_ms)
+        except PlaywrightError as exc:
+            raise FetchError(f"Playwright: błąd zapytania GET {url}: {exc}") from None
+        _check_status(resp.status, url)
+        return resp.text()
+
     def post_form(self, url: str, data: Dict[str, str]) -> str:
         from playwright.sync_api import Error as PlaywrightError
 
@@ -176,6 +190,8 @@ class Fetcher(Protocol):
     name: str
 
     def get(self, url: str) -> str: ...
+
+    def get_api(self, url: str) -> str: ...
 
     def post_form(self, url: str, data: Dict[str, str]) -> str: ...
 

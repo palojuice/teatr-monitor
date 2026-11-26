@@ -57,15 +57,20 @@ class Performance:
     ticket_url: Optional[str] = None
     info: Optional[str] = None  # np. "Ostatnie miejsca", "Wyprzedane"
     sources: Set[str] = field(default_factory=set)
+    free_seats: Optional[int] = None  # z systemu sprzedaży; None = nie sprawdzano
 
     @property
     def key(self) -> str:
         return f"{self.date.isoformat()} {self.time or '??:??'}"
 
     def describe(self) -> str:
-        extra = f" ({self.info})" if self.info else ""
+        details = [d for d in (self.info, self.seats_label()) if d]
+        extra = f" ({', '.join(details)})" if details else ""
         url = f" -> {self.ticket_url}" if self.ticket_url else ""
         return f"{self.key} | {self.status.value}{extra}{url}"
+
+    def seats_label(self) -> Optional[str]:
+        return f"wolne miejsca: {self.free_seats}" if self.free_seats else None
 
 
 def merge_performances(items: Iterable[Performance]) -> List[Performance]:

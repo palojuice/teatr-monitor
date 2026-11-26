@@ -10,6 +10,11 @@ Struktura strony (stan na 11.2026, HTML renderowany po stronie serwera):
   (JSON z polem ``template``), który można filtrować po ID spektaklu.
 * Bilety dostępne: ``<a class="btn btn-tickets" href="https://bilety.teatrwkrakowie.pl/kup-bilet/...">``.
   Wyprzedane: ``<div class="btn btn-disabled">`` + tekst "Wyprzedane".
+* UWAGA: strona teatru potrafi pokazywać "Ostatnie miejsca" i aktywny przycisk, choć
+  w systemie sprzedaży nie ma już żadnego wolnego miejsca. Dlatego dla terminów
+  "dostępnych" sprawdzamy system biletowy: strona /kup-bilet/... zawiera
+  ``currentRepertoireId``, a ``/sbLocationService/forSale.json?id=<id>`` zwraca mapę
+  sali – miejsce można kupić tylko wtedy, gdy ma pole ``sale``.
 """
 from __future__ import annotations
 
@@ -27,13 +32,24 @@ from bs4 import BeautifulSoup, Tag
 from .config import Config
 from .errors import BlockedError, ScraperError, StructureError
 from .fetchers import Fetcher, HttpFetcher, PlaywrightFetcher, playwright_available
-from .models import TICKET_HOST, Performance, TicketStatus, merge_performances, normalize_text, now_local
+from .models import (
+    TICKET_HOST,
+    Performance,
+    TicketStatus,
+    is_ticket_url,
+    merge_performances,
+    normalize_text,
+    now_local,
+)
 
 log = logging.getLogger(__name__)
 
 SOLD_OUT_MARKERS = ("wyprzedan", "brak bilet", "brak miejsc")
 DISABLED_CLASSES = {"btn-disabled", "pointer-none", "disabled"}
 DEFAULT_AJAX_PATH = "/ajax/pl/repertoireList"
+FOR_SALE_PATH = "/sbLocationService/forSale.json"
+
+_REPERTOIRE_ID_RE = re.compile(r"currentRepertoireId\s*=\s*['\"]?(\d+)")
 
 _TIME_RE = re.compile(r"\b(\d{1,2})[:.](\d{2})\b")
 _BLOCK_DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})$")
@@ -271,6 +287,37 @@ def ajax_payload(event_id: Optional[str], start_date: str) -> Dict[str, str]:
     }
 
 
+# --------------------------------------------------------------------------- system sprzedaży
+
+
+def parse_repertoire_id(html: str) -> str:
+    m = _REPERTOIRE_ID_RE.search(html)
+    if not m:
+        raise StructureError("na stronie zakupu nie znaleziono identyfikatora terminu (currentRepertoireId)")
+    return m.group(1)
+
+
+def count_free_seats(data: object) -> int:
+    """Liczba miejsc w sprzedaży na podstawie forSale.json (miejsca z polem ``sale``)."""
+    location = data.get("location") if isinstance(data, dict) else None
+    shapes = location.get("shapes") if isinstance(location, dict) else None
+    if not isinstance(shapes, list):
+        raise StructureError("forSale.json nie zawiera location.shapes")
+    total = 0
+    for shape in shapes:
+        if not isinstance(shape, dict) or str(shape.get("isPlace")) != "1":
+            continue
+        sale = shape.get("sale")
+        if not sale:
+            continue
+        try:  # pole ma literówkę w API ("avaiable"); miejsca stojące mogą mieć > 1
+            count = int(sale.get("avaiablePlaces", sale.get("availablePlaces", 1)))
+        except (AttributeError, TypeError, ValueError):
+            count = 1
+        total += max(count, 1)
+    return total
+
+
 # --------------------------------------------------------------------------- scraper
 
 
@@ -322,13 +369,40 @@ class TicketScraper:
                 succeeded += 1
                 log.debug("Źródło „%s” (%s): %d terminów", name, fetcher.name, len(found))
                 results.extend(found)
+
+            if succeeded == 0:
+                # preferujemy błędy, przy których warto spróbować Playwrighta
+                raise next((e for e in errors if isinstance(e, (BlockedError, StructureError))), errors[0])
+            performances = merge_performances(results)
+            if self.config.verify_seats:
+                self._verify_seats(fetcher, performances)
+            return performances
         finally:
             fetcher.close()
 
-        if succeeded == 0:
-            # preferujemy błędy, przy których warto spróbować Playwrighta
-            raise next((e for e in errors if isinstance(e, (BlockedError, StructureError))), errors[0])
-        return merge_performances(results)
+    def _verify_seats(self, fetcher: Fetcher, performances: List[Performance]) -> None:
+        """Sprawdza w systemie sprzedaży, czy "dostępne" terminy mają naprawdę wolne miejsca."""
+        for p in performances:
+            if p.status is not TicketStatus.AVAILABLE or not is_ticket_url(p.ticket_url):
+                continue
+            self._pause()
+            try:
+                repertoire_id = parse_repertoire_id(fetcher.get(p.ticket_url))
+                api_url = f"{urljoin(p.ticket_url, FOR_SALE_PATH)}?id={repertoire_id}"
+                seats = count_free_seats(json.loads(fetcher.get_api(api_url)))
+            except (ScraperError, ValueError) as exc:
+                # w razie wątpliwości lepiej powiadomić niż przegapić bilety
+                log.warning("Nie udało się sprawdzić wolnych miejsc dla %s (%s) – zostawiam status 'dostępne'", p.key, exc)
+                continue
+            p.free_seats = seats
+            if seats == 0:
+                log.info(
+                    "%s: strona teatru pokazuje „%s”, ale w systemie sprzedaży nie ma wolnych miejsc",
+                    p.key,
+                    p.info or "Kup bilet",
+                )
+                p.status = TicketStatus.SOLD_OUT
+                p.info = "Brak wolnych miejsc w systemie sprzedaży"
 
     def _pause(self) -> None:
         time.sleep(random.uniform(*self.pause_range))
