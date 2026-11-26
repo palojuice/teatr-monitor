@@ -2,9 +2,10 @@ name: Monitor biletów
 
 on:
   schedule:
-    # co 10 minut (UTC). GitHub nie gwarantuje punktualności – opóźnienia rzędu
-    # kilku–kilkunastu minut przy dużym obciążeniu są normalne.
-    - cron: "*/10 * * * *"
+    # co 10 minut (UTC), z przesunięciem o 3 min – o pełnych godzinach i "okrągłych"
+    # minutach GitHub jest najbardziej obciążony i opóźnia/pomija zaplanowane przebiegi.
+    # GitHub nie gwarantuje punktualności harmonogramu.
+    - cron: "3-59/10 * * * *"
   workflow_dispatch: {}
 
 concurrency:
